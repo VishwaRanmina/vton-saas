@@ -9,3 +9,5 @@ httpx
 pytest
 pytest-asyncio
 ruff
+opencv-python-headless
+pillow

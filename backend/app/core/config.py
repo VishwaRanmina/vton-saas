@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -10,6 +11,13 @@ class Settings(BaseSettings):
     APP_NAME: str = "VTON SaaS API"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+
+
+    DAILY_SPEND_CAP_LKR: Decimal = Decimal("5000.00")
+    DISCORD_WEBHOOK_URL: str = ""
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHAT_ID: str = ""
 
     # Try-On Safety & Cost Controls
     MOCK_AI_MODE: bool = True
@@ -30,8 +38,6 @@ class Settings(BaseSettings):
     ALLOWED_ADMIN_ORIGINS: str = ""
 
     # Ops Alerts
-    TELEGRAM_BOT_TOKEN: str = ""
-    TELEGRAM_CHAT_ID: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

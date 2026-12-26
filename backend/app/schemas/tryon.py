@@ -22,7 +22,9 @@ class TryOnResponse(BaseModel):
     tryon_log_id: uuid.UUID
     status: str
     replayed: bool
+    cache_hit: bool = False
     provider_used: str | None = None
+    route_reason: str | None = None
     result_image_url: str | None = None
     credits_remaining: int | None = None
     error_code: str | None = None

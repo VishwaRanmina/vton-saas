@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -111,6 +112,7 @@ async def finalize_success(
     store_id: uuid.UUID,
     provider_used: str,
     processing_time_ms: int,
+    api_cost_lkr: Decimal = Decimal("0.00"),
 ) -> bool:
     stmt = (
         update(TryOnLog)
@@ -123,6 +125,7 @@ async def finalize_success(
             status="success",
             provider_used=provider_used,
             processing_time_ms=processing_time_ms,
+            api_cost_lkr=api_cost_lkr,
         )
         .returning(TryOnLog.id)
         .execution_options(synchronize_session=False)
@@ -133,7 +136,6 @@ async def finalize_success(
         return False
     await db.commit()
     return True
-
 
 async def refund_credit(
     db: AsyncSession,
