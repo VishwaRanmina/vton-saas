@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CEYLON THREADS — VTON Widget Demo</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 480px;
+        margin: 48px auto;
+        padding: 0 16px;
+        color: #111827;
+      }
+      .card {
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 20px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .chip {
+        padding: 6px 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 999px;
+        background: #fff;
+        cursor: pointer;
+      }
+      .chip.active {
+        border-color: #111827;
+        background: #111827;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h2 style="margin-top: 0">CEYLON THREADS</h2>
+      <p style="margin-bottom: 8px; color: #4b5563">
+        Pilot Storefront — Fail-Open Widget Test
+      </p>
+
+      <div class="row" id="swatches">
+        <button class="chip active" data-sku="CT-CREW-GRY">Crew Grey</button>
+        <button class="chip" data-sku="CT-CREW-MRN">Crew Maroon</button>
+        <button class="chip" data-sku="CT-LOGO-BLK">Logo Black</button>
+      </div>
+
+      <div class="row" id="sizes">
+        <button class="chip" data-size="S">S</button>
+        <button class="chip active" data-size="M">M</button>
+        <button class="chip" data-size="L">L</button>
+        <button class="chip" data-size="XL">XL</button>
+      </div>
+
+      <div id="vton-mount"></div>
+    </div>
+
+    <script>
+      const VARIANTS = {
+        "CT-CREW-GRY": "2e197103-a0af-4a2d-be36-8dcb609048ac",
+        "CT-CREW-MRN": "941b68fb-546f-4a4d-a5d7-eb2676ead17c",
+        "CT-LOGO-BLK": "d4c3c826-aa69-49c1-b949-0d2ae512d8ac",
+      };
+      window.__VTON_ACTIVE_VARIANT__ = VARIANTS["CT-CREW-GRY"];
+      window.__VTON_ACTIVE_SIZE__ = "M";
+
+      document.querySelectorAll("#swatches .chip").forEach((el) => {
+        el.addEventListener("click", () => {
+          document
+            .querySelectorAll("#swatches .chip")
+            .forEach((c) => c.classList.remove("active"));
+          el.classList.add("active");
+          window.__VTON_ACTIVE_VARIANT__ = VARIANTS[el.dataset.sku] || "";
+        });
+      });
+
+      document.querySelectorAll("#sizes .chip").forEach((el) => {
+        el.addEventListener("click", () => {
+          document
+            .querySelectorAll("#sizes .chip")
+            .forEach((c) => c.classList.remove("active"));
+          el.classList.add("active");
+          window.__VTON_ACTIVE_SIZE__ = el.dataset.size;
+        });
+      });
+    </script>
+
+    <!-- Local test: http://127.0.0.1:8000 | Deploy test: https://<your-api-url> -->
+    <script
+      async
+      src="./vton-loader.js"
+      data-api-base="http://127.0.0.1:8000"
+      data-store-key="pk_dev_ceylon_001"
+      data-mount="#vton-mount"
+    ></script>
+  </body>
+</html>

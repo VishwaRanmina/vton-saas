@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-
+    CORS_ALLOWED_ORIGINS: str = "*"
 
     DAILY_SPEND_CAP_LKR: Decimal = Decimal("5000.00")
     DISCORD_WEBHOOK_URL: str = ""
