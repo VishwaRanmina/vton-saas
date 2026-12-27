@@ -3,10 +3,12 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +50,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Publishable-Key", "X-Request-ID"],
 )
+
+_results_dir = Path(settings.RESULTS_DIR)
+_results_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/results", StaticFiles(directory=str(_results_dir)), name="results")
 
 
 @app.get("/health")

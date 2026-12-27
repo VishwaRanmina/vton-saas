@@ -20,6 +20,12 @@ class ProviderRequest:
     model_source: str
     selected_size: str
     simulate_failure: bool = False
+    user_image_bytes: bytes | None = None
+    user_image_mime: str = "image/jpeg"
+    garment_image_bytes: bytes | None = None
+    garment_image_mime: str = "image/jpeg"
+    fit_style: str = "Normal Fit"
+    shoulder_cm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +34,7 @@ class ProviderResult:
     result_image_url: str
     api_cost_lkr: Decimal = Decimal("0.00")
     processing_time_ms: int = 0
+    scan_summary: dict[str, str] | None = None
 
 
 class TryOnProvider(Protocol):

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     DB_USE_PGBOUNCER: bool = False  # Supabase port 6543 නම් True කරන්න
 
+  
+    GEMINI_IMAGE_MODEL: str = ""
+    GEMINI_VISION_MODEL: str = ""
+    PUBLIC_BASE_URL: str = "http://127.0.0.1:8000"
+    RESULTS_DIR: str = "generated_results"
+    
     # AI Provider Keys (Backend only)
     GEMINI_API_KEY: str = ""
     FASHN_API_KEY: str = ""

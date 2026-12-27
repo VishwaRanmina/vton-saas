@@ -8,8 +8,9 @@
   const STORE_KEY = scriptEl.dataset.storeKey || "";
   const MOUNT_SELECTOR = scriptEl.dataset.mount || "#vton-mount";
   const DEFAULT_VARIANT_ID = scriptEl.dataset.variantId || "";
+  const DEFAULT_SKU = scriptEl.dataset.sku || "";
   const HEALTH_TIMEOUT_MS = 3000;
-  const TRYON_TIMEOUT_MS = 30000;
+  const TRYON_TIMEOUT_MS = 65000;
 
   if (!API_BASE || !STORE_KEY) return;
 
@@ -70,6 +71,14 @@
     return DEFAULT_VARIANT_ID;
   }
 
+  function getActiveSku() {
+    const fromGlobal = window.__VTON_ACTIVE_SKU__;
+    if (typeof fromGlobal === "string" && fromGlobal.trim().length > 0) {
+      return fromGlobal.trim();
+    }
+    return DEFAULT_SKU.trim();
+  }
+
   function getSelectedSize() {
     const fromGlobal = window.__VTON_ACTIVE_SIZE__;
     const valid = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -101,9 +110,16 @@
     previewLink.style.cssText =
       "display:none;margin-top:6px;color:#2563eb;text-decoration:underline;";
 
+    const previewImg = document.createElement("img");
+    previewImg.alt = "Virtual try-on result";
+    previewImg.style.cssText =
+      "display:none;max-width:100%;margin-top:10px;border-radius:8px;" +
+      "border:1px solid #e5e7eb;";
+
     panel.appendChild(statusText);
     panel.appendChild(metaText);
     panel.appendChild(previewLink);
+    panel.appendChild(previewImg);
     mount.appendChild(btn);
     mount.appendChild(panel);
 
@@ -112,6 +128,7 @@
       btn.textContent = "Generating...";
       panel.style.display = "block";
       previewLink.style.display = "none";
+      previewImg.style.display = "none";
       statusText.textContent = "Contacting VTON engine...";
       metaText.textContent = "";
 
@@ -121,9 +138,19 @@
         selected_size: getSelectedSize(),
         idempotency_key: makeSafeIdempotencyKey(),
         simulate_failure: false,
+
       };
+      if (window.__VTON_USER_IMAGE__) {
+        body.user_image_base64 = window.__VTON_USER_IMAGE__;
+      }
+      if (window.__VTON_GARMENT_IMAGE__) {
+        body.garment_image_base64 = window.__VTON_GARMENT_IMAGE__;
+      }
+      const activeSku = getActiveSku();
       const variantId = getActiveVariantId();
-      if (variantId && /^[0-9a-f-]{36}$/i.test(variantId)) {
+      if (activeSku) {
+        body.external_sku = activeSku;
+      } else if (variantId && /^[0-9a-f-]{36}$/i.test(variantId)) {
         body.variant_id = variantId;
       }
 
