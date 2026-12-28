@@ -196,14 +196,45 @@ def test_proxy_headers_are_ignored_unless_trusted(monkeypatch: pytest.MonkeyPatc
     request = Request(
         {
             "type": "http",
-            "headers": [(b"x-forwarded-for", b"203.0.113.10, 10.0.0.2")],
+            "headers": [(b"x-forwarded-for", b"198.51.100.99, 203.0.113.10")],
             "client": ("192.0.2.5", 1234),
         }
     )
     monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", False)
     assert security.client_ip(request) == "192.0.2.5"
+
     monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
-    assert security.client_ip(request) == "203.0.113.10"
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_IPS", ["10.0.0.0/24"])
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 1)
+    assert security.client_ip(request) == "192.0.2.5"
+
+    trusted_request = Request(
+        {
+            "type": "http",
+            "headers": [(b"x-forwarded-for", b"198.51.100.99, 203.0.113.10")],
+            "client": ("10.0.0.2", 1234),
+        }
+    )
+    assert security.client_ip(trusted_request) == "203.0.113.10"
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 2)
+    two_hop_request = Request(
+        {
+            "type": "http",
+            "headers": [
+                (b"x-forwarded-for", b"198.51.100.99, 203.0.113.10, 10.0.0.8")
+            ],
+            "client": ("10.0.0.2", 1234),
+        }
+    )
+    assert security.client_ip(two_hop_request) == "203.0.113.10"
+    invalid_chain_request = Request(
+        {
+            "type": "http",
+            "headers": [(b"x-forwarded-for", b"invalid, 203.0.113.10")],
+            "client": ("10.0.0.2", 1234),
+        }
+    )
+    assert security.client_ip(invalid_chain_request) == "10.0.0.2"
 
 
 def test_catalog_csv_dry_run_parser_validates_rows() -> None:

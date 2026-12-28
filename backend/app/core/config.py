@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     # Request abuse protection and integrations
     TRUST_PROXY_HEADERS: bool = False
+    TRUSTED_PROXY_IPS: list[str] = Field(default_factory=list)
+    TRUSTED_PROXY_COUNT: int = Field(default=1, ge=1, le=16)
     TURNSTILE_ENABLED: bool = False
     TURNSTILE_SECRET_KEY: str = Field(default="", repr=False)
     MAX_REQUEST_BODY_BYTES: int = Field(default=16 * 1024 * 1024, ge=1024, le=32 * 1024 * 1024)
