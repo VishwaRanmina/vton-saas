@@ -1,0 +1,47 @@
+{% liquid
+  assign vton_category = 'top'
+  assign product_type = product.type | downcase
+  if product_type contains 'bottom' or product_type contains 'trouser' or product_type contains 'skirt'
+    assign vton_category = 'bottom'
+  endif
+  assign vton_image = product.featured_image | image_url: width: 1200
+  assign vton_variant = product.selected_or_first_available_variant
+%}
+<div
+  id="vton-shopify-mount-{{ section.id }}-{{ block.id }}"
+  data-vton-category="{{ vton_category | escape }}"
+  {{ block.shopify_attributes }}
+></div>
+<img
+  data-vton-product-image
+  src="{{ vton_image | escape }}"
+  alt=""
+  width="1"
+  height="1"
+  style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"
+>
+<script
+  defer
+  src="{{ block.settings.loader_script_url | escape }}"
+  data-plugin-src="{{ block.settings.plugin_script_url | escape }}"
+  data-api-base="{{ block.settings.api_base | escape }}"
+  data-store-key="{{ block.settings.publishable_key | escape }}"
+  data-mount="#vton-shopify-mount-{{ section.id }}-{{ block.id }}"
+  data-sku="{{ vton_variant.sku | escape }}"
+  data-variant-id="{{ vton_variant.id | escape }}"
+  data-delete-minutes="{{ block.settings.delete_minutes | default: 15 }}"
+></script>
+
+{% schema %}
+{
+  "name": "Try On Now",
+  "target": "section",
+  "settings": [
+    { "type": "text", "id": "loader_script_url", "label": "Lightweight loader script URL", "default": "https://cdn.example.com/vton-loader.js" },
+    { "type": "text", "id": "plugin_script_url", "label": "Modal plugin script URL", "default": "https://cdn.example.com/vton-plugin.js" },
+    { "type": "text", "id": "api_base", "label": "Backend API base URL", "default": "https://api.example.com" },
+    { "type": "text", "id": "publishable_key", "label": "Publishable store key" },
+    { "type": "range", "id": "delete_minutes", "label": "Preview auto-delete minutes", "min": 5, "max": 60, "step": 5, "default": 15 }
+  ]
+}
+{% endschema %}

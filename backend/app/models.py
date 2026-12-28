@@ -305,6 +305,43 @@ class TryOnLog(Base):
     )
 
 
+class TryOnJob(Base):
+    __tablename__ = "tryon_jobs"
+    __table_args__ = (
+        UniqueConstraint("tryon_log_id", name="uq_tryon_jobs_log_id"),
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'succeeded', 'failed')",
+            name="valid_status",
+        ),
+        Index("idx_tryon_jobs_store_created", "store_id", text("created_at DESC")),
+        Index("idx_tryon_jobs_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("stores.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tryon_log_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tryon_logs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'queued'"))
+    error_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    result_storage_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()"), onupdate=func.now()
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # ---------------------------------------------------------------------------
 # 6. CREDIT TRANSACTIONS (Immutable passbook / ledger)
 # ---------------------------------------------------------------------------
@@ -404,8 +441,9 @@ class StorefrontEvent(Base):
     __tablename__ = "storefront_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type IN ('product_view', 'tryon_open', 'add_to_cart', "
-            "'order_placed', 'order_returned')",
+            "event_type IN ('product_view', 'tryon_open', 'tryon_opened', "
+            "'tryon_completed', 'size_selected', 'add_to_cart', "
+            "'add_to_cart_after_tryon', 'order_placed', 'order_returned')",
             name="valid_event_type",
         ),
         CheckConstraint(
@@ -473,7 +511,8 @@ class TryOnFeedback(Base):
         CheckConstraint("rating IN ('up', 'down')", name="valid_rating"),
         CheckConstraint(
             "reason_code IS NULL OR reason_code IN ('face_changed', "
-            "'print_distorted', 'wrong_fit', 'bad_color', 'jewelry_changed', 'other')",
+            "'print_distorted', 'logo_distorted', 'wrong_fit', 'bad_color', "
+            "'bad_lighting', 'jewelry_changed', 'other')",
             name="valid_reason_code",
         ),
         Index("idx_feedback_store_rating", "store_id", "rating"),
@@ -494,6 +533,6 @@ class TryOnFeedback(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("NOW()")
     )
-    
+
     
     

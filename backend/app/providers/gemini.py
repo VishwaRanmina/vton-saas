@@ -6,19 +6,12 @@ import time
 import urllib.error
 import urllib.request
 from decimal import Decimal
-from pathlib import Path
 
 from app.core.config import settings
 from app.providers.base import ProviderError, ProviderRequest, ProviderResult
+from app.services.storage import get_storage_service
 
 logger = logging.getLogger(__name__)
-
-_MIME_TO_EXT = {
-    "image/jpeg": ".jpg",
-    "image/jpg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp",
-}
 
 _FIT_INSTRUCTIONS = {
     "Slim Fit": (
@@ -29,7 +22,7 @@ _FIT_INSTRUCTIONS = {
         "relaxed, boxy oversized drape with slightly dropped shoulder seams "
         "and loose sleeves"
     ),
-    "Normal Fit": (
+    "Regular Fit": (
         "clean, natural everyday regular fit with balanced drape across chest "
         "and shoulders"
     ),
@@ -40,14 +33,15 @@ _SCAN_PROMPT = (
     "Image 2 is the clothing garment photo. Return a strict JSON object with "
     "exact string keys: body_type, shoulder_profile, background_summary, "
     "garment_category, garment_photo_type, fit_assessment. "
-    "Requested size: {size}. Fit style: {fit_style}. Shoulder: {shoulder_label}."
+    "Requested size: {size}. Fit style: {fit_style}. "
+    "Garment category: {garment_category}. Measurement: {measurement_label}."
 )
 
 _TRYON_PROMPT = (
     "Perform a photorealistic virtual try-on using BOTH provided images. "
     "Image 1 is the EXACT customer photo. Image 2 is the EXACT target garment. "
     "USER SPECS: size '{size}', fit style '{fit_style}' ({fit_instruction}), "
-    "shoulder width {shoulder_label}. "
+    "garment category '{garment_category}', body measurement {measurement_label}. "
     "SCANNED BODY: body_type '{body_type}', shoulder_profile '{shoulder_profile}'. "
     "PRESERVATION: Strictly keep the person's EXACT face, identity, expression, "
     "hair, skin tone, body proportions, hands, lower clothing (if garment is a top), "
@@ -82,17 +76,27 @@ def _post_gemini(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            try:
+                return json.loads(resp.read().decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise ProviderError(
+                    error_code="GEMINI_INVALID_RESPONSE",
+                    message="Gemini returned an invalid response.",
+                ) from exc
     except urllib.error.HTTPError as exc:
-        err_text = exc.read().decode("utf-8", errors="ignore")[:300]
         raise ProviderError(
             error_code=f"GEMINI_HTTP_{exc.code}",
-            message=f"Gemini API error {exc.code}: {err_text}",
+            message=f"Gemini API returned HTTP {exc.code}.",
         ) from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except TimeoutError as exc:
+        raise ProviderError(
+            error_code="GEMINI_TIMEOUT",
+            message="Gemini request timed out.",
+        ) from exc
+    except (urllib.error.URLError, OSError) as exc:
         raise ProviderError(
             error_code="GEMINI_NETWORK_ERROR",
-            message=str(exc),
+            message="Gemini network request failed.",
         ) from exc
 
 
@@ -106,12 +110,14 @@ def _call_vision_scan_sync(
     garment_mime: str,
     selected_size: str,
     fit_style: str,
-    shoulder_label: str,
+    measurement_label: str,
+    garment_category: str,
 ) -> dict[str, str] | None:
     prompt = _SCAN_PROMPT.format(
         size=selected_size,
         fit_style=fit_style,
-        shoulder_label=shoulder_label,
+        measurement_label=measurement_label,
+        garment_category=garment_category,
     )
     payload: dict[str, object] = {
         "contents": [
@@ -147,8 +153,8 @@ def _call_vision_scan_sync(
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
             return {str(k): str(v) for k, v in parsed.items() if v is not None}
-    except (ProviderError, ValueError, KeyError, IndexError, TypeError) as exc:
-        logger.warning("Vision scan skipped (fail-open): %s", exc)
+    except (ProviderError, ValueError, KeyError, IndexError, TypeError):
+        logger.warning("Vision scan skipped because its response could not be validated.")
     return None
 
 
@@ -162,14 +168,16 @@ def _call_image_tryon_sync(
     garment_mime: str,
     selected_size: str,
     fit_style: str,
-    shoulder_label: str,
+    measurement_label: str,
+    garment_category: str,
     scan: dict[str, str],
 ) -> tuple[bytes, str]:
     prompt = _TRYON_PROMPT.format(
         size=selected_size,
         fit_style=fit_style,
-        fit_instruction=_FIT_INSTRUCTIONS.get(fit_style, _FIT_INSTRUCTIONS["Normal Fit"]),
-        shoulder_label=shoulder_label,
+        fit_instruction=_FIT_INSTRUCTIONS.get(fit_style, _FIT_INSTRUCTIONS["Regular Fit"]),
+        measurement_label=measurement_label,
+        garment_category=garment_category,
         body_type=scan.get("body_type", "average"),
         shoulder_profile=scan.get("shoulder_profile", "balanced"),
         background_summary=scan.get("background_summary", "original setting"),
@@ -240,8 +248,12 @@ class GeminiFlashImageProvider:
                 message="Both user photo and garment photo are required.",
             )
 
-        shoulder_label = (
-            f"{req.shoulder_cm:.1f} cm" if req.shoulder_cm is not None else "auto"
+        measurement = req.shoulder_cm if req.garment_category == "top" else req.hip_cm
+        measurement_name = "shoulder" if req.garment_category == "top" else "hip"
+        measurement_label = (
+            f"{measurement_name} {measurement:.1f} cm"
+            if measurement is not None
+            else f"{measurement_name} measurement auto"
         )
         start = time.perf_counter()
 
@@ -257,7 +269,8 @@ class GeminiFlashImageProvider:
                 garment_mime=req.garment_image_mime,
                 selected_size=req.selected_size,
                 fit_style=req.fit_style,
-                shoulder_label=shoulder_label,
+                measurement_label=measurement_label,
+                garment_category=req.garment_category,
             )
 
         img_bytes, mime = await asyncio.to_thread(
@@ -270,22 +283,30 @@ class GeminiFlashImageProvider:
             garment_mime=req.garment_image_mime,
             selected_size=req.selected_size,
             fit_style=req.fit_style,
-            shoulder_label=shoulder_label,
+            measurement_label=measurement_label,
+            garment_category=req.garment_category,
             scan=scan_summary or {},
         )
 
-        ext = _MIME_TO_EXT.get(mime.lower(), ".png")
-        out_dir = Path(settings.RESULTS_DIR)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"{req.tryon_log_id}{ext}"
-        (out_dir / filename).write_bytes(img_bytes)
+        try:
+            storage_key = get_storage_service().upload_result(
+                img_bytes, mime, req.store_id, req.tryon_log_id
+            )
+            signed_url = get_storage_service().get_signed_url(
+                storage_key, settings.STORAGE_URL_EXPIRY_SECONDS
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ProviderError(
+                error_code="RESULT_STORAGE_ERROR",
+                message="Generated result could not be stored.",
+            ) from exc
 
-        base_url = settings.PUBLIC_BASE_URL.rstrip("/")
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         return ProviderResult(
             provider_used="gemini_flash_image",
-            result_image_url=f"{base_url}/results/{filename}",
-            api_cost_lkr=Decimal("0.00"),
+            result_image_url=signed_url,
+            api_cost_lkr=Decimal(settings.GEMINI_ESTIMATED_COST_LKR),
             processing_time_ms=elapsed_ms,
             scan_summary=scan_summary,
+            result_storage_key=storage_key,
         )

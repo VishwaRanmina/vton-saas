@@ -11,3 +11,4 @@ pytest-asyncio
 ruff
 opencv-python-headless
 pillow
+boto3

@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select, update
@@ -43,6 +44,8 @@ async def reserve_credit(
     idempotency_key: str | None = None,
     product_id: uuid.UUID | None = None,
     variant_id: uuid.UUID | None = None,
+    fit_type: str | None = None,
+    expires_in_minutes: int = 15,
 ) -> ReserveResult:
     if idempotency_key is not None:
         existing = await _get_by_idempotency(db, store_id, idempotency_key)
@@ -73,6 +76,8 @@ async def reserve_credit(
         session_fingerprint=session_fingerprint,
         model_source=model_source,
         selected_size=selected_size,
+        fit_type=fit_type,
+        expires_at=datetime.now(UTC) + timedelta(minutes=expires_in_minutes),
         status="pending",
     )
     db.add(log)
@@ -113,6 +118,7 @@ async def finalize_success(
     provider_used: str,
     processing_time_ms: int,
     api_cost_lkr: Decimal = Decimal("0.00"),
+    expires_in_minutes: int = 15,
 ) -> bool:
     stmt = (
         update(TryOnLog)
@@ -126,6 +132,7 @@ async def finalize_success(
             provider_used=provider_used,
             processing_time_ms=processing_time_ms,
             api_cost_lkr=api_cost_lkr,
+            expires_at=datetime.now(UTC) + timedelta(minutes=expires_in_minutes),
         )
         .returning(TryOnLog.id)
         .execution_options(synchronize_session=False)

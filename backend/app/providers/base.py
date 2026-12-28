@@ -24,8 +24,10 @@ class ProviderRequest:
     user_image_mime: str = "image/jpeg"
     garment_image_bytes: bytes | None = None
     garment_image_mime: str = "image/jpeg"
-    fit_style: str = "Normal Fit"
+    fit_style: str = "Regular Fit"
     shoulder_cm: float | None = None
+    hip_cm: float | None = None
+    garment_category: str = "top"
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class ProviderResult:
     api_cost_lkr: Decimal = Decimal("0.00")
     processing_time_ms: int = 0
     scan_summary: dict[str, str] | None = None
+    result_storage_key: str | None = None
 
 
 class TryOnProvider(Protocol):

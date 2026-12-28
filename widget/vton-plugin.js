@@ -8,20 +8,41 @@
   const STORE_KEY = scriptEl.dataset.storeKey || "";
   const MOUNT_SELECTOR = scriptEl.dataset.mount || "";
   const DEFAULT_SKU = scriptEl.dataset.sku || "";
+  const DEFAULT_VARIANT_ID = scriptEl.dataset.variantId || "";
+  const DELETE_MINUTES = Math.max(1, Number(scriptEl.dataset.deleteMinutes) || 15);
   const HEALTH_TIMEOUT_MS = 3000;
   const TRYON_TIMEOUT_MS = 85000;
 
   if (!API_BASE || !STORE_KEY) return;
 
-  const SHOULDER_CHART_CM = {
-    XS: 41.0,
-    S: 43.0,
-    M: 45.0,
-    L: 47.0,
-    XL: 49.0,
-    XXL: 51.5,
+  const MEASUREMENT_CHART_CM = {
+    top: { XS: 41, S: 43, M: 45, L: 47, XL: 49, XXL: 51.5 },
+    bottom: { XS: 82, S: 86, M: 90, L: 96, XL: 102, XXL: 108 },
   };
   const VALID_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
+
+  function getPageGarmentImageUrl() {
+    const image = document.querySelector("#main-product-img, [data-vton-product-image]");
+    return image ? image.currentSrc || image.src || "" : "";
+  }
+
+  function getPageProductTitle() {
+    const title = document.querySelector("#product-title, [data-vton-product-title]");
+    return title ? title.textContent.trim() : "Virtual Try-On";
+  }
+
+  function getPageCategory() {
+    const category = window.__VTON_GARMENT_CATEGORY__ ||
+      document.querySelector("[data-vton-category]")?.getAttribute("data-vton-category") ||
+      "top";
+    return category === "bottom" ? "bottom" : "top";
+  }
+
+  function findAddToCartButton() {
+    return document.querySelector(
+      "#add-to-cart-btn, [data-add-to-cart], button[name='add'], input[name='add'][type='submit']"
+    );
+  }
 
   const CSS = `
     :host { all: initial; font-family: Inter, system-ui, -apple-system, sans-serif; }
@@ -101,6 +122,12 @@
       font-weight: 700; padding: 4px 10px; border-radius: 6px; cursor: pointer;
     }
     .unit-btn.active { background: #10b981; color: #052e16; }
+    .preset-row { display: flex; gap: 7px; margin-top: 8px; }
+    .preset-btn {
+      border: 1px solid #3f3f46; border-radius: 8px; padding: 6px 12px;
+      background: #0f1115; color: #e4e4e7; font-size: 11px; cursor: pointer;
+    }
+    .preset-btn:hover { border-color: #34d399; }
     .slider-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
     .range { flex: 1; accent-color: #10b981; }
     .num {
@@ -330,23 +357,18 @@
     }
   }
 
-  async function urlToDataUrl(url) {
-    if (!url) return "";
-    if (url.startsWith("data:")) return url;
-    const res = await fetch(url);
-    const blob = await res.blob();
-    return await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(new Error("Could not read garment image."));
-      reader.readAsDataURL(blob);
-    });
-  }
-
   function initShadowPlugin() {
+    const explicitMount = MOUNT_SELECTOR ? document.querySelector(MOUNT_SELECTOR) : null;
+    const addToCart = MOUNT_SELECTOR ? null : findAddToCartButton();
+    if ((MOUNT_SELECTOR && !explicitMount) || (!MOUNT_SELECTOR && !addToCart)) return;
+
     const host = document.createElement("div");
     host.id = "vton-plugin-host";
-    document.body.appendChild(host);
+    if (explicitMount) {
+      explicitMount.appendChild(host);
+    } else {
+      addToCart.insertAdjacentElement("afterend", host);
+    }
     const root = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");
@@ -372,7 +394,7 @@
               </div>
             </div>
             <div class="top-actions">
-              <span id="m-timer" class="timer">Auto-deletes in 30:00</span>
+              <span id="m-timer" class="timer">Auto-deletes in 15:00</span>
               <button id="m-close" class="icon-btn" title="Wipe photo & close">✕</button>
             </div>
           </div>
@@ -380,7 +402,7 @@
           <div class="body">
             <section id="s1">
               <h4 class="h4">Configure Your Fit Requirements</h4>
-              <p class="sub">Select size, fit style, and shoulder width (urahis size) for realistic proportions.</p>
+              <p class="sub">Select your usual size, body measurement, and preferred fit.</p>
 
               <div class="card">
                 <div class="lbl">
@@ -397,8 +419,8 @@
                     <div class="fit-name">Slim Fit</div>
                     <div class="fit-desc">Close to torso &amp; shoulders with a sharp tailored look.</div>
                   </button>
-                  <button type="button" class="fit-btn active" data-fit="Normal Fit">
-                    <div class="fit-name">Normal Fit</div>
+                  <button type="button" class="fit-btn active" data-fit="Regular Fit">
+                    <div class="fit-name">Regular Fit</div>
                     <div class="fit-desc">Clean everyday drape with balanced breathing room.</div>
                   </button>
                   <button type="button" class="fit-btn" data-fit="Oversize">
@@ -410,7 +432,7 @@
 
               <div class="card">
                 <div class="lbl">
-                  <span>3. Shoulder Width (Urahis Size)</span>
+                  <span id="measurement-label">3. Shoulder Size</span>
                   <div class="unit-toggle">
                     <button type="button" id="u-in" class="unit-btn active">in</button>
                     <button type="button" id="u-cm" class="unit-btn">cm</button>
@@ -421,13 +443,18 @@
                   <input id="sh-input" class="num" type="number" step="0.1" value="17.5" />
                   <span id="sh-unit" style="font-size:12px;color:#a1a1aa;width:24px;">in</span>
                 </div>
+                <div class="preset-row" aria-label="Measurement presets">
+                  <button type="button" class="preset-btn" data-measurement-preset="small">Small</button>
+                  <button type="button" class="preset-btn" data-measurement-preset="medium">Medium</button>
+                  <button type="button" class="preset-btn" data-measurement-preset="large">Large</button>
+                </div>
                 <div class="math-banner">
-                  <span id="math-text">Chart M: 45.0 cm vs Yours: 44.5 cm → Natural match</span>
+                  <span id="math-text">Chart M: 45.0 cm vs Yours: 45.0 cm → Natural match</span>
                   <span class="pill-free">Rs. 0 Fit Math</span>
                 </div>
 
                 <button type="button" id="h-toggle" class="helper-toggle">
-                  <span>Don't know your shoulder width? Measure it easily</span>
+                  <span id="helper-title">Don't know your shoulder size? Measure it easily</span>
                   <span id="h-arrow">▼</span>
                 </button>
                 <div id="h-body" class="helper-box hidden">
@@ -437,9 +464,9 @@
                     <button type="button" class="htab" data-t="cam">Live Camera Guide</button>
                   </div>
                   <div id="ht-guide">
-                    <p><strong>1.</strong> Lay a well-fitting shirt flat on a table or bed.</p>
-                    <p><strong>2.</strong> Smooth wrinkles across the upper shoulders without stretching.</p>
-                    <p><strong>3.</strong> Measure straight across from left shoulder seam to right shoulder seam.</p>
+                    <p id="guide-1"><strong>1.</strong> Lay a well-fitting shirt flat on a table or bed.</p>
+                    <p id="guide-2"><strong>2.</strong> Smooth the measurement area without stretching.</p>
+                    <p id="guide-3"><strong>3.</strong> Measure across the shoulder seams.</p>
                   </div>
                   <div id="ht-est" class="hidden">
                     <div class="est-grid">
@@ -461,7 +488,7 @@
                   </div>
                   <div id="ht-cam" class="hidden">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span style="font-size:11px;color:#a1a1aa;">Align both emerald lines with your outer shoulder edges.</span>
+                      <span id="camera-help" style="font-size:11px;color:#a1a1aa;">Align both emerald lines with your outer shoulder edges.</span>
                       <button type="button" id="cam-start" class="ghost-btn" style="padding:6px 10px;font-size:11px;">Enable Camera</button>
                     </div>
                     <div id="cam-msg" class="notice warn hidden"></div>
@@ -497,7 +524,7 @@
                   <label class="dropzone">
                     <input id="user-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" class="hidden" />
                     <div style="font-size:14px;font-weight:700;color:#fff;">Tap to Upload Front-View Photo</div>
-                    <div style="font-size:11px;color:#a1a1aa;margin-top:4px;">JPG, PNG, WebP or AVIF (auto-converted on server)</div>
+                    <div style="font-size:11px;color:#a1a1aa;margin-top:4px;">JPEG, PNG, WebP or AVIF (AVIF is converted to JPEG)</div>
                   </label>
 
                   <label id="garment-fallback-wrap" class="dropzone hidden" style="margin-top:10px;padding:14px;">
@@ -507,10 +534,10 @@
                   </label>
 
                   <div class="notice warn">
-                    <strong>Not 100% accurate:</strong> AI preview shows estimated visual fit and styling, not an exact tailoring guarantee.
+                    This preview may not be 100% accurate and AI can make mistakes.
                   </div>
                   <div class="notice safe">
-                    <strong>Auto-Delete Privacy:</strong> Photo previews stay in memory during this session and are wiped on close or after 30 minutes.
+                    Photo previews stay in memory and are wiped on close or after <span id="delete-minutes">15</span> minutes.
                   </div>
                 </div>
 
@@ -521,6 +548,7 @@
                   </div>
                   <div id="q-chips" class="chips hidden"></div>
                   <div id="q-warn" class="notice warn hidden"></div>
+                  <div id="upload-error" class="notice warn hidden"></div>
                 </div>
               </div>
 
@@ -642,22 +670,70 @@
 
     const state = {
       sku: DEFAULT_SKU,
+      variantId: DEFAULT_VARIANT_ID,
       title: "Virtual Try-On",
       price: 0,
       garmentDataUrl: "",
+      garmentImageUrl: "",
+      garmentCategory: "top",
       size: "M",
-      fitStyle: "Normal Fit",
+      fitStyle: "Regular Fit",
       unit: "in",
-      shoulderIn: 17.5,
+      measurementCm: 45,
       userDataUrl: "",
       resultUrl: "",
+      tryonLogId: null,
+      cacheEntryId: null,
       scanSummary: null,
-      timerSec: 1800,
+      timerSec: DELETE_MINUTES * 60,
       timerId: null,
       camStream: null,
     };
 
-    const getShoulderCm = () => state.shoulderIn * 2.54;
+    const getMeasurementCm = () => state.measurementCm;
+    const getMeasurementName = () => state.garmentCategory === "top" ? "Shoulder" : "Hip";
+    const getMeasurementTag = () => state.garmentCategory === "top" ? "shoulder" : "hip";
+    const measurementRange = () => state.garmentCategory === "top" ? [35, 60] : [60, 160];
+    const chartMeasurementCm = (size) =>
+      MEASUREMENT_CHART_CM[state.garmentCategory][size] || MEASUREMENT_CHART_CM.top.M;
+
+    function sendEvent(eventType, tryonLogId = null) {
+      const event = {
+        event_type: eventType,
+        session_fingerprint: getSessionFingerprint(),
+      };
+      if (state.variantId && /^[0-9a-f-]{36}$/i.test(state.variantId)) {
+        event.variant_id = state.variantId;
+      }
+      if (tryonLogId) event.tryon_log_id = tryonLogId;
+      fetch(`${API_BASE}/api/v1/events`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", "X-Publishable-Key": STORE_KEY },
+        body: JSON.stringify(event),
+      }).catch(() => {});
+    }
+
+    function sendFeedback(rating, reason) {
+      if (!state.tryonLogId) return;
+      const reasonMap = {
+        "Face changed": "face_changed",
+        "Background changed": "bad_lighting",
+        "Wrong fit/size": "wrong_fit",
+        "Color/logo off": "logo_distorted",
+        "Hands/arms weird": "other",
+      };
+      fetch(`${API_BASE}/api/v1/feedback`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", "X-Publishable-Key": STORE_KEY },
+        body: JSON.stringify({
+          tryon_log_id: state.tryonLogId,
+          rating,
+          reason_code: reasonMap[reason] || null,
+        }),
+      }).catch(() => {});
+    }
 
     function stopCam() {
       if (state.camStream) {
@@ -683,7 +759,7 @@
 
     function startTimer() {
       clearInterval(state.timerId);
-      state.timerSec = 1800;
+      state.timerSec = DELETE_MINUTES * 60;
       updateTimer();
       state.timerId = setInterval(() => {
         state.timerSec -= 1;
@@ -697,6 +773,8 @@
       stopCam();
       state.userDataUrl = "";
       state.resultUrl = "";
+      state.tryonLogId = null;
+      state.cacheEntryId = null;
       state.scanSummary = null;
       $("user-file").value = "";
       $("up-img").src = "";
@@ -724,6 +802,7 @@
         b.addEventListener("click", () => {
           state.size = sz;
           syncStep1();
+          sendEvent("size_selected");
         });
         box.appendChild(b);
       });
@@ -734,35 +813,38 @@
 
       const rng = $("sh-range");
       const inp = $("sh-input");
-      if (state.unit === "in") {
-        rng.min = "14.5";
-        rng.max = "22";
-        rng.step = "0.1";
-        rng.value = state.shoulderIn.toFixed(1);
-        inp.value = state.shoulderIn.toFixed(1);
-        $("sh-unit").textContent = "in";
-      } else {
-        const cm = getShoulderCm();
-        rng.min = "37";
-        rng.max = "56";
-        rng.step = "0.5";
-        rng.value = cm.toFixed(1);
-        inp.value = cm.toFixed(1);
-        $("sh-unit").textContent = "cm";
-      }
+      const [minCm, maxCm] = measurementRange();
+      const min = state.unit === "in" ? minCm / 2.54 : minCm;
+      const max = state.unit === "in" ? maxCm / 2.54 : maxCm;
+      const value = state.unit === "in" ? getMeasurementCm() / 2.54 : getMeasurementCm();
+      rng.min = min.toFixed(1);
+      rng.max = max.toFixed(1);
+      rng.step = state.unit === "in" ? "0.1" : "0.5";
+      rng.value = value.toFixed(1);
+      inp.min = min.toFixed(1);
+      inp.max = max.toFixed(1);
+      inp.value = value.toFixed(1);
+      $("sh-unit").textContent = state.unit;
       $("u-in").classList.toggle("active", state.unit === "in");
       $("u-cm").classList.toggle("active", state.unit === "cm");
 
-      const chart = SHOULDER_CHART_CM[state.size] || 45.0;
-      const mine = getShoulderCm();
+      const name = getMeasurementName();
+      $("measurement-label").textContent = `3. ${name} Size`;
+      $("helper-title").textContent = `Don't know your ${name.toLowerCase()} size? Measure it easily`;
+      $("guide-1").textContent = `1. Use a flexible tape measure around your ${name.toLowerCase()} area.`;
+      $("guide-2").textContent = "2. Keep the tape level and comfortably snug without pulling tight.";
+      $("guide-3").textContent = "3. Record the measurement in centimeters or inches.";
+      $("camera-help").textContent = `Use the guides to position the tape around your ${name.toLowerCase()} area.`;
+      const chart = chartMeasurementCm(state.size);
+      const mine = getMeasurementCm();
       const diff = chart - mine;
       const verdict =
         diff < -1.5
-          ? "May feel snug across shoulders"
+          ? `May feel snug at the ${name.toLowerCase()}`
           : diff > 2.5
-            ? "Relaxed / roomy shoulder drop"
+            ? "May feel relaxed"
             : "Natural match";
-      $("chart-hint").textContent = `Chart ${state.size} Shoulder: ${chart.toFixed(1)} cm`;
+      $("chart-hint").textContent = `Chart ${state.size} ${name}: ${chart.toFixed(1)} cm`;
       $("math-text").textContent =
         `Chart ${state.size}: ${chart.toFixed(1)} cm vs Yours: ${mine.toFixed(1)} cm → ${verdict}`;
     }
@@ -771,9 +853,13 @@
       const h = parseFloat($("e-h").value) || 172;
       const w = parseFloat($("e-w").value) || 66;
       const sz = $("e-s").value;
-      const base = SHOULDER_CHART_CM[sz] || 45.0;
-      const cm = Math.max(37, Math.min(56, base + (h - 170) * 0.08 + (w - 65) * 0.06));
-      $("e-out").textContent = `Estimated: ${cm.toFixed(1)} cm (${(cm / 2.54).toFixed(1)}")`;
+      const base = chartMeasurementCm(sz);
+      const estimate = state.garmentCategory === "top"
+        ? base + (h - 170) * 0.08 + (w - 65) * 0.06
+        : base + (w - 65) * 0.08;
+      const [min, max] = measurementRange();
+      const cm = Math.max(min, Math.min(max, estimate));
+      $("e-out").textContent = `Estimated ${getMeasurementName().toLowerCase()}: ${cm.toFixed(1)} cm (${(cm / 2.54).toFixed(1)}")`;
       return cm;
     }
 
@@ -869,24 +955,40 @@
     async function runTryOn() {
       setStep(3);
       $("sc-person").src = state.userDataUrl;
-      $("sc-garment").src = state.garmentDataUrl || state.userDataUrl;
+      $("sc-garment").src = state.garmentDataUrl || state.garmentImageUrl || state.userDataUrl;
       $("err-box").classList.add("hidden");
       $("scan-head").textContent = "Scanning body & generating virtual try-on...";
       $("scan-sub").textContent =
-        `${state.size} • ${state.fitStyle} • ${getShoulderCm().toFixed(1)} cm`;
+        `${state.size} • ${state.fitStyle} • ${getMeasurementName()} ${getMeasurementCm().toFixed(1)} cm`;
 
       const body = {
         session_fingerprint: getSessionFingerprint(),
         model_source: "user_upload",
         selected_size: state.size,
         fit_style: state.fitStyle,
-        shoulder_cm: Number(getShoulderCm().toFixed(1)),
+        garment_category: state.garmentCategory,
         idempotency_key: makeIdempotencyKey(),
         simulate_failure: false,
         user_image_base64: state.userDataUrl,
       };
+      const tokenProvider = window.VTON_TURNSTILE_TOKEN_PROVIDER;
+      if (typeof tokenProvider === "function") {
+        try {
+          const token = await tokenProvider();
+          if (typeof token === "string" && token) body.turnstile_token = token;
+        } catch {
+          // The backend enforces verification when enabled; keep this hook optional.
+        }
+      }
+      if (state.garmentCategory === "top") {
+        body.shoulder_cm = Number(getMeasurementCm().toFixed(1));
+      } else {
+        body.hip_cm = Number(getMeasurementCm().toFixed(1));
+      }
       if (state.sku) body.external_sku = state.sku;
+      else if (/^[0-9a-f-]{36}$/i.test(state.variantId)) body.variant_id = state.variantId;
       if (state.garmentDataUrl) body.garment_image_base64 = state.garmentDataUrl;
+      else if (state.garmentImageUrl) body.garment_image_url = state.garmentImageUrl;
 
       try {
         const res = await fetchWithTimeout(
@@ -901,11 +1003,15 @@
           },
           TRYON_TIMEOUT_MS
         );
-        const data = await res.json().catch(() => ({}));
+        let data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.detail || `Request blocked (HTTP ${res.status})`);
         }
-        if (data.status !== "success") {
+        if (res.status === 202 || data.status === "queued" || data.status === "processing") {
+          if (!data.job_id) throw new Error("Queued try-on did not return a job ID.");
+          data = await pollTryOnJob(data.job_id);
+        }
+        if (data.status !== "success" && data.status !== "succeeded") {
           const bal = data.credits_remaining ?? "unchanged";
           throw new Error(
             `${data.error_code || "PROVIDER_ERROR"} — credit safely refunded (balance: ${bal})`
@@ -913,7 +1019,14 @@
         }
 
         state.resultUrl = data.result_image_url || "";
+        state.tryonLogId = data.tryon_log_id || null;
+        state.cacheEntryId = data.cache_entry_id || null;
+        if (Number.isFinite(data.expires_in_minutes) && data.expires_in_minutes > 0) {
+          state.timerSec = Math.min(state.timerSec, data.expires_in_minutes * 60);
+          updateTimer();
+        }
         state.scanSummary = data.scan_summary || null;
+        sendEvent("tryon_completed", state.tryonLogId);
 
         $("r-before").src = state.userDataUrl;
         $("sb-before").src = state.userDataUrl;
@@ -936,21 +1049,22 @@
         makeSumCard(sg, "Body Type", s.body_type || "Server scan ready");
         makeSumCard(
           sg,
-          "Shoulders",
-          `${s.shoulder_profile || "User input"} (${getShoulderCm().toFixed(1)} cm)`
+          getMeasurementName(),
+          `${getMeasurementCm().toFixed(1)} cm`
         );
         makeSumCard(sg, "Applied Size", state.size);
         makeSumCard(sg, "Fit Style", state.fitStyle);
 
         $("fit-note").textContent =
           s.fit_assessment ||
-          `Configured for ${state.size} ${state.fitStyle} (${getShoulderCm().toFixed(1)} cm).`;
+          `Configured for ${state.size} ${state.fitStyle} (${getMeasurementCm().toFixed(1)} cm).`;
 
         $("meta-line").textContent = [
           data.cache_hit ? "cache=HIT (0 credits)" : "cache=MISS",
           `provider=${data.provider_used || "-"}`,
           `route=${data.route_reason || "-"}`,
           `credits=${data.credits_remaining ?? "unchanged"}`,
+          `ref=${data.tryon_log_id || data.cache_entry_id || "-"}`,
         ].join(" | ");
 
         $("add-bag").textContent = state.price
@@ -968,6 +1082,52 @@
       }
     }
 
+    async function pollTryOnJob(jobId) {
+      const started = Date.now();
+      const maxWaitMs = 180000;
+      let delayMs = 2000;
+      while (Date.now() - started < maxWaitMs) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const response = await fetchWithTimeout(
+          `${API_BASE}/api/v1/tryon/jobs/${encodeURIComponent(jobId)}`,
+          { headers: { "X-Publishable-Key": STORE_KEY } },
+          15000
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `Job check failed (${response.status}).`);
+        if (data.status === "succeeded" || data.status === "failed") return data;
+        delayMs = Math.min(Math.round(delayMs * 1.5), 10000);
+      }
+      throw new Error("Try-on is taking longer than expected. Please retry shortly.");
+    }
+
+    async function compressUserPhoto(file) {
+      const allowed = ["image/jpeg", "image/png", "image/webp", "image/avif"];
+      if (!allowed.includes(file.type)) {
+        throw new Error("Use a JPEG, PNG, WebP, or AVIF photo. HEIC photos are not supported yet.");
+      }
+      if (typeof createImageBitmap !== "function") {
+        throw new Error("This browser cannot resize photos. Choose a smaller JPEG or PNG image.");
+      }
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d", { alpha: false }).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
+      if (!blob || blob.size > 5 * 1024 * 1024) {
+        throw new Error("This photo is still over 5 MB after compression. Try a smaller image.");
+      }
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read the selected photo."));
+        reader.readAsDataURL(blob);
+      });
+    }
+
     // Bind events
     root.querySelectorAll(".fit-btn").forEach((b) => {
       b.addEventListener("click", () => {
@@ -983,17 +1143,26 @@
       state.unit = "cm";
       syncStep1();
     });
-    function handleShoulder(val) {
+    function handleMeasurement(val) {
       const n = parseFloat(val);
       if (Number.isNaN(n)) return;
-      state.shoulderIn =
-        state.unit === "in"
-          ? Math.max(14.5, Math.min(22, n))
-          : Math.max(14.5, Math.min(22, n / 2.54));
+      const cm = state.unit === "in" ? n * 2.54 : n;
+      const [min, max] = measurementRange();
+      state.measurementCm = Math.max(min, Math.min(max, cm));
       syncStep1();
     }
-    $("sh-range").addEventListener("input", (e) => handleShoulder(e.target.value));
-    $("sh-input").addEventListener("change", (e) => handleShoulder(e.target.value));
+    $("sh-range").addEventListener("input", (e) => handleMeasurement(e.target.value));
+    $("sh-input").addEventListener("change", (e) => handleMeasurement(e.target.value));
+    root.querySelectorAll("[data-measurement-preset]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const preset = button.dataset.measurementPreset;
+        const values = state.garmentCategory === "top"
+          ? { small: 40, medium: 45, large: 50 }
+          : { small: 80, medium: 95, large: 110 };
+        state.measurementCm = values[preset];
+        syncStep1();
+      });
+    });
 
     $("h-toggle").addEventListener("click", () => {
       const body = $("h-body");
@@ -1010,7 +1179,7 @@
     });
     ["e-h", "e-w", "e-s"].forEach((id) => $(id).addEventListener("input", calcEstCm));
     $("e-apply").addEventListener("click", () => {
-      state.shoulderIn = calcEstCm() / 2.54;
+      state.measurementCm = calcEstCm();
       syncStep1();
     });
 
@@ -1050,19 +1219,21 @@
     $("run-btn").addEventListener("click", runTryOn);
     $("consent").addEventListener("change", syncRunBtn);
 
-    $("user-file").addEventListener("change", (e) => {
+    $("user-file").addEventListener("change", async (e) => {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        state.userDataUrl = String(reader.result || "");
+      $("upload-error").classList.add("hidden");
+      try {
+        state.userDataUrl = await compressUserPhoto(f);
         $("up-img").src = state.userDataUrl;
         $("up-img").classList.remove("hidden");
         $("up-empty").classList.add("hidden");
         analyzeQuality(state.userDataUrl);
         syncRunBtn();
-      };
-      reader.readAsDataURL(f);
+      } catch (error) {
+        $("upload-error").textContent = error.message || "Could not process this photo.";
+        $("upload-error").classList.remove("hidden");
+      }
     });
 
     $("garment-file").addEventListener("change", (e) => {
@@ -1071,6 +1242,7 @@
       const reader = new FileReader();
       reader.onload = () => {
         state.garmentDataUrl = String(reader.result || "");
+        state.garmentImageUrl = "";
         $("garment-file-name").textContent = `Attached: ${f.name}`;
         $("m-thumb").src = state.garmentDataUrl;
         $("m-thumb").classList.remove("hidden");
@@ -1124,11 +1296,14 @@
             title: state.title,
             size: state.size,
             fitStyle: state.fitStyle,
+            tryonLogId: state.tryonLogId,
+            cacheEntryId: state.cacheEntryId,
             rating,
             reason: reason || "",
           },
         })
       );
+      sendFeedback(rating, reason);
     }
     $("fb-up").addEventListener("click", () => emitFeedback("up", ""));
     $("fb-down").addEventListener("click", () => $("fb-chips").classList.remove("hidden"));
@@ -1137,6 +1312,7 @@
     });
 
     $("add-bag").addEventListener("click", () => {
+      sendEvent("add_to_cart_after_tryon", state.tryonLogId);
       window.dispatchEvent(
         new CustomEvent("vton:add-to-cart", {
           detail: {
@@ -1144,8 +1320,10 @@
             title: state.title,
             size: state.size,
             fitStyle: state.fitStyle,
+            tryonLogId: state.tryonLogId,
+            cacheEntryId: state.cacheEntryId,
             price: state.price,
-            thumb: state.garmentDataUrl,
+            thumb: state.garmentDataUrl || state.garmentImageUrl,
           },
         })
       );
@@ -1153,21 +1331,29 @@
     });
 
     async function openModal(opts = {}) {
-      state.sku = opts.sku || window.__VTON_ACTIVE_SKU__ || DEFAULT_SKU;
-      state.title = opts.title || "Virtual Try-On";
+      state.sku = String(opts.sku || window.__VTON_ACTIVE_SKU__ || DEFAULT_SKU || "");
+      state.variantId = String(opts.variantId || window.__VTON_ACTIVE_VARIANT__ || DEFAULT_VARIANT_ID || "");
+      state.title = String(opts.title || getPageProductTitle());
       state.price = Number(opts.price) || 0;
       state.size = VALID_SIZES.includes(opts.size) ? opts.size : "M";
+      state.garmentCategory = opts.garmentCategory === "bottom"
+        ? "bottom"
+        : opts.garmentCategory === "top"
+          ? "top"
+          : getPageCategory();
+      state.measurementCm = chartMeasurementCm(state.size);
       state.garmentDataUrl = "";
-      if (opts.garmentImageUrl) {
-        try {
-          state.garmentDataUrl = await urlToDataUrl(opts.garmentImageUrl);
-        } catch {
-          state.garmentDataUrl = "";
-        }
+      const selectedGarmentImage = opts.garmentImageUrl || getPageGarmentImageUrl();
+      state.garmentImageUrl = typeof selectedGarmentImage === "string"
+        ? selectedGarmentImage
+        : "";
+      if (state.garmentImageUrl.startsWith("data:")) {
+        state.garmentDataUrl = state.garmentImageUrl;
+        state.garmentImageUrl = "";
       }
       $("m-title").textContent = state.title;
-      if (state.garmentDataUrl) {
-        $("m-thumb").src = state.garmentDataUrl;
+      if (state.garmentDataUrl || state.garmentImageUrl) {
+        $("m-thumb").src = state.garmentDataUrl || state.garmentImageUrl;
         $("m-thumb").classList.remove("hidden");
         $("garment-fallback-wrap").classList.add("hidden");
       } else {
@@ -1175,33 +1361,42 @@
         $("garment-fallback-wrap").classList.remove("hidden");
         $("garment-file-name").textContent = "Optional in Mock mode";
       }
+      $("delete-minutes").textContent = String(DELETE_MINUTES);
       $("backdrop").classList.remove("hidden");
       calcEstCm();
       syncStep1();
       setStep(1);
       startTimer();
+      sendEvent("tryon_opened");
     }
 
     window.VTONPlugin = { open: openModal, close: wipeAndClose };
 
-    if (MOUNT_SELECTOR) {
-      const mount = document.querySelector(MOUNT_SELECTOR);
-      if (mount) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = "Try On Virtually";
-        b.style.cssText =
-          "padding:10px 18px;border:none;border-radius:10px;background:#141517;" +
-          "color:#fff;font-weight:700;font-size:13px;cursor:pointer;";
-        b.addEventListener("click", () => openModal({ sku: window.__VTON_ACTIVE_SKU__ || DEFAULT_SKU }));
-        mount.appendChild(b);
-      }
+    if (!window.VTON_LAZY_TRIGGER) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Try On Now";
+      button.setAttribute("aria-label", "Try On Now");
+      button.style.cssText =
+        "display:block;margin-top:10px;padding:10px 18px;border:none;border-radius:10px;" +
+        "background:#141517;color:#fff;font-weight:700;font-size:13px;cursor:pointer;";
+      button.addEventListener("click", () => openModal({
+        sku: window.__VTON_ACTIVE_SKU__ || DEFAULT_SKU,
+        variantId: window.__VTON_ACTIVE_VARIANT__ || DEFAULT_VARIANT_ID,
+        garmentCategory: getPageCategory(),
+        garmentImageUrl: getPageGarmentImageUrl(),
+      }));
+      root.appendChild(button);
     }
 
     window.dispatchEvent(new CustomEvent("vton:ready"));
   }
 
   (async () => {
+    if (window.VTON_LAZY_TRIGGER) {
+      initShadowPlugin();
+      return;
+    }
     const ok = await checkBackendHealthy();
     if (!ok) {
       console.warn("[VTONPlugin] Backend unavailable — failing open (hidden).");

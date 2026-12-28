@@ -10,9 +10,10 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MIN_IMAGE_DIM = 256
 MAX_ASPECT_RATIO = 4.0
 MIN_IMAGE_STDDEV = 8.0
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "AVIF", "MPO"}
 
 _rate_buckets: dict[str, deque[float]] = {}
+_last_rate_sweep = 0.0
 
 
 class QualityGateError(Exception):
@@ -34,11 +35,21 @@ def enforce_rate_limit(
     store_id: uuid.UUID,
     session_fingerprint: str,
     *,
+    ip_address: str | None = None,
     max_requests: int = 10,
     window_seconds: float = 60.0,
 ) -> None:
-    key = f"{store_id}:{session_fingerprint}"
+    global _last_rate_sweep
+    key = f"{store_id}:{ip_address or 'unknown'}:{session_fingerprint}"
     now = time.monotonic()
+    if now - _last_rate_sweep >= window_seconds:
+        cutoff = now - window_seconds
+        for old_key, old_bucket in list(_rate_buckets.items()):
+            while old_bucket and old_bucket[0] <= cutoff:
+                old_bucket.popleft()
+            if not old_bucket:
+                _rate_buckets.pop(old_key, None)
+        _last_rate_sweep = now
     bucket = _rate_buckets.setdefault(key, deque())
 
     while bucket and (now - bucket[0]) > window_seconds:

@@ -23,7 +23,7 @@ def _post_json(url: str, payload: dict[str, str]) -> bool:
         with urllib.request.urlopen(req, timeout=5) as resp:
             return 200 <= resp.status < 300
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        logger.warning("Alert webhook failed: %s", exc)
+        logger.warning("Alert webhook failed: %s", type(exc).__name__)
         return False
 
 

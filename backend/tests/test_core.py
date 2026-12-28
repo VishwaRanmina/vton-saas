@@ -98,6 +98,9 @@ def test_cache_key_hash_is_deterministic(monkeypatch: pytest.MonkeyPatch) -> Non
         variant_id=vid,
         model_source="user_upload",
         selected_size="M",
+        garment_category="top",
+        fit_style="Regular Fit",
+        measurement_tag="sh:45.0",
         img_hash="a" * 64,
     )
     h2 = build_cache_key_hash(
@@ -105,6 +108,9 @@ def test_cache_key_hash_is_deterministic(monkeypatch: pytest.MonkeyPatch) -> Non
         variant_id=vid,
         model_source="user_upload",
         selected_size="M",
+        garment_category="top",
+        fit_style="Regular Fit",
+        measurement_tag="sh:45.0",
         img_hash="a" * 64,
     )
     assert h1 == h2
